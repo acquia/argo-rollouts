@@ -205,6 +205,8 @@ func NewAnalysisManager(
 	namespaced bool,
 	kubeInformerFactory kubeinformers.SharedInformerFactory,
 	jobInformerFactory kubeinformers.SharedInformerFactory,
+	analysisSharedSecretNamespace string,
+	analysisSharedSecretMode analysis.SharedSecretMode,
 ) *Manager {
 	runtime.Must(rolloutscheme.AddToScheme(scheme.Scheme))
 	log.Info("Creating event broadcaster")
@@ -222,17 +224,19 @@ func NewAnalysisManager(
 
 	healthzServer := NewHealthzServer(fmt.Sprintf(listenAddr, healthzPort))
 	analysisRunWorkqueue := workqueue.NewNamedRateLimitingQueue(queue.DefaultArgoRolloutsRateLimiter(), "AnalysisRuns")
-	recorder := record.NewEventRecorder(kubeclientset, metrics.MetricRolloutEventsTotal, metrics.MetricNotificationFailedTotal, metrics.MetricNotificationSuccessTotal, metrics.MetricNotificationSend, nil)
+	recorder := record.NewEventRecorder(kubeclientset, metrics.MetricRolloutEventsTotal, metrics.MetricNotificationFailedTotal, metrics.MetricNotificationSuccessTotal, metrics.MetricNotificationSend, nil, false)
 	analysisController := analysis.NewController(analysis.ControllerConfig{
-		KubeClientSet:        kubeclientset,
-		ArgoProjClientset:    argoprojclientset,
-		AnalysisRunInformer:  analysisRunInformer,
-		JobInformer:          jobInformer,
-		JobPodsInformer:      jobPodsInformer,
-		ResyncPeriod:         resyncPeriod,
-		AnalysisRunWorkQueue: analysisRunWorkqueue,
-		MetricsServer:        metricsServer,
-		Recorder:             recorder,
+		KubeClientSet:                 kubeclientset,
+		ArgoProjClientset:             argoprojclientset,
+		AnalysisRunInformer:           analysisRunInformer,
+		JobInformer:                   jobInformer,
+		JobPodsInformer:               jobPodsInformer,
+		ResyncPeriod:                  resyncPeriod,
+		AnalysisRunWorkQueue:          analysisRunWorkqueue,
+		MetricsServer:                 metricsServer,
+		Recorder:                      recorder,
+		AnalysisSharedSecretNamespace: analysisSharedSecretNamespace,
+		SharedSecretMode:              analysisSharedSecretMode,
 	})
 
 	cm := &Manager{
@@ -309,6 +313,8 @@ func NewManager(
 	ephemeralMetadataThreads int,
 	ephemeralMetadataPodRetries int,
 	selfServiceNotificationEnabled bool,
+	analysisSharedSecretNamespace string,
+	analysisSharedSecretMode analysis.SharedSecretMode,
 ) *Manager {
 	runtime.Must(rolloutscheme.AddToScheme(scheme.Scheme))
 	log.Info("Creating event broadcaster")
@@ -333,7 +339,7 @@ func NewManager(
 
 	refResolver := rollout.NewInformerBasedWorkloadRefResolver(namespace, dynamicclientset, discoveryClient, argoprojclientset, rolloutsInformer.Informer())
 	apiFactory := notificationapi.NewFactory(record.NewAPIFactorySettings(analysisRunInformer), defaults.Namespace(), notificationSecretInformerFactory.Core().V1().Secrets().Informer(), notificationConfigMapInformerFactory.Core().V1().ConfigMaps().Informer())
-	recorder := record.NewEventRecorder(kubeclientset, metrics.MetricRolloutEventsTotal, metrics.MetricNotificationFailedTotal, metrics.MetricNotificationSuccessTotal, metrics.MetricNotificationSend, apiFactory)
+	recorder := record.NewEventRecorder(kubeclientset, metrics.MetricRolloutEventsTotal, metrics.MetricNotificationFailedTotal, metrics.MetricNotificationSuccessTotal, metrics.MetricNotificationSend, apiFactory, selfServiceNotificationEnabled)
 	toUnstructured := notificationcontroller.WithToUnstructured(objectToUnstructured)
 	// The namespace-support controller reads per-namespace configs; that only makes sense with
 	// self-service notifications. Without it a single config is used, and the namespace variant
@@ -389,15 +395,17 @@ func NewManager(
 	})
 
 	analysisController := analysis.NewController(analysis.ControllerConfig{
-		KubeClientSet:        kubeclientset,
-		ArgoProjClientset:    argoprojclientset,
-		AnalysisRunInformer:  analysisRunInformer,
-		JobInformer:          jobInformer,
-		JobPodsInformer:      jobPodsInformer,
-		ResyncPeriod:         resyncPeriod,
-		AnalysisRunWorkQueue: analysisRunWorkqueue,
-		MetricsServer:        metricsServer,
-		Recorder:             recorder,
+		KubeClientSet:                 kubeclientset,
+		ArgoProjClientset:             argoprojclientset,
+		AnalysisRunInformer:           analysisRunInformer,
+		JobInformer:                   jobInformer,
+		JobPodsInformer:               jobPodsInformer,
+		ResyncPeriod:                  resyncPeriod,
+		AnalysisRunWorkQueue:          analysisRunWorkqueue,
+		MetricsServer:                 metricsServer,
+		Recorder:                      recorder,
+		AnalysisSharedSecretNamespace: analysisSharedSecretNamespace,
+		SharedSecretMode:              analysisSharedSecretMode,
 	})
 
 	serviceController := service.NewController(service.ControllerConfig{

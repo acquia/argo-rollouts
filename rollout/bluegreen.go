@@ -15,59 +15,24 @@ import (
 	serviceutil "github.com/argoproj/argo-rollouts/utils/service"
 )
 
-// rolloutBlueGreen implements the logic for rolling a new replica set.
+// rolloutBlueGreen implements the logic for rolling a new replica set. It runs the blue-green
+// stages in order, then syncs status unless a stage ended the pass without one
+// (stageStopNoStatus).
 func (c *rolloutContext) rolloutBlueGreen() error {
 	previewSvc, activeSvc, err := c.getPreviewAndActiveServices()
 	if err != nil {
 		return err
 	}
-	c.newRS, err = c.getAllReplicaSetsAndSyncRevision()
+	newRS, err := c.getAllReplicaSetsAndSyncRevision()
 	if err != nil {
 		return fmt.Errorf("failed to getAllReplicaSetsAndSyncRevision in rolloutBlueGreen create true: %w", err)
 	}
+	c.newRS = newRS
 
-	// This must happen right after the new replicaset is created
-	err = c.reconcilePreviewService(previewSvc)
-	if err != nil {
-		return err
+	stageErr := c.runBlueGreenStages(previewSvc, activeSvc)
+	if c.skipStatusSync {
+		return stageErr
 	}
-
-	if replicasetutil.CheckPodSpecChange(c.rollout, c.newRS) {
-		return c.syncRolloutStatusBlueGreen(previewSvc, activeSvc)
-	}
-
-	_, err = c.podRestarter.Reconcile(c)
-	if err != nil {
-		return err
-	}
-
-	err = c.reconcileBlueGreenReplicaSets(activeSvc)
-	if err != nil {
-		return err
-	}
-
-	c.reconcileBlueGreenPause(activeSvc, previewSvc)
-
-	err = c.reconcileActiveService(activeSvc)
-	if err != nil {
-		return err
-	}
-
-	err = c.awsVerifyTargetGroups(activeSvc)
-	if err != nil {
-		return err
-	}
-
-	err = c.reconcileAnalysisRuns()
-	if err != nil {
-		return err
-	}
-
-	err = c.reconcileEphemeralMetadata()
-	if err != nil {
-		return err
-	}
-
 	return c.syncRolloutStatusBlueGreen(previewSvc, activeSvc)
 }
 
@@ -78,11 +43,26 @@ func (c *rolloutContext) reconcileBlueGreenStableReplicaSet() error {
 	}
 
 	c.log.Infof("Reconciling stable ReplicaSet '%s'", c.stableRS.Name)
-	_, _, err := c.scaleReplicaSetAndRecordEvent(c.stableRS, defaults.GetReplicasOrDefault(c.rollout.Spec.Replicas))
+	// Once the Rollout is fully promoted the stable ReplicaSet is also the new one. c.newRS is then the copy to
+	// scale: it is the newer of the two if syncReplicaSetRevision has written to the ReplicaSet in this reconcile.
+	stableRS := c.stableRS
+	stableIsNewRS := c.newRS != nil && c.newRS.Name == c.stableRS.Name
+	if stableIsNewRS {
+		stableRS = c.newRS
+	}
+	_, scaledRS, err := c.scaleReplicaSetAndRecordEvent(stableRS, defaults.GetReplicasOrDefault(c.rollout.Spec.Replicas))
 	if err != nil {
 		return fmt.Errorf("failed to scaleReplicaSetAndRecordEvent in reconcileBlueGreenStableReplicaSet: %w", err)
 	}
-	return err
+	if stableIsNewRS {
+		// reconcileNewReplicaSet scales the same ReplicaSet next. Hand it the ReplicaSet as it is after this scale:
+		// with a copy from before the scale it would send the same scale a second time and record a second scaling
+		// event for it. scaledRS is c.newRS itself if nothing had to be scaled, so this never replaces c.newRS with
+		// an older copy.
+		c.stableRS = scaledRS
+		c.newRS = scaledRS
+	}
+	return nil
 }
 
 func (c *rolloutContext) reconcileBlueGreenReplicaSets(activeSvc *corev1.Service) error {

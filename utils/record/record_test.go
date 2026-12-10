@@ -27,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes/fake"
+	k8srecord "k8s.io/client-go/tools/record"
 
 	"github.com/argoproj/argo-rollouts/pkg/apis/rollouts/v1alpha1"
 	argofake "github.com/argoproj/argo-rollouts/pkg/client/clientset/versioned/fake"
@@ -39,6 +40,64 @@ import (
 var (
 	noResyncPeriodFunc = func() time.Duration { return 0 }
 )
+
+type recordingAPIFactory struct {
+	api                       api.API
+	err                       error
+	getAPICalls               int
+	getAPIsFromNamespaceCalls int
+	namespace                 string
+}
+
+func (f *recordingAPIFactory) GetAPI() (api.API, error) {
+	f.getAPICalls++
+	return f.api, f.err
+}
+
+func (f *recordingAPIFactory) GetAPIsFromNamespace(namespace string) (map[string]api.API, error) {
+	f.getAPIsFromNamespaceCalls++
+	f.namespace = namespace
+	if f.err != nil {
+		return nil, f.err
+	}
+	return map[string]api.API{namespace: f.api}, nil
+}
+
+func newTestEventRecorder(apiFactory api.Factory, selfServiceNotificationEnabled bool) *EventRecorderAdapter {
+	recorder := NewEventRecorder(
+		fake.NewSimpleClientset(),
+		prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "rollout_events_total",
+			},
+			[]string{"name", "namespace", "type", "reason"},
+		),
+		prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "notification_send_error",
+			},
+			[]string{"name", "namespace", "type", "reason"},
+		),
+		prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "notification_send_success",
+			},
+			[]string{"name", "namespace", "type", "reason"},
+		),
+		prometheus.NewHistogramVec(
+			prometheus.HistogramOpts{
+				Name:    "notification_send_performance",
+				Help:    "Notification send performance.",
+				Buckets: []float64{0.01, 0.15, .25, .5, 1},
+			},
+			[]string{"namespace", "name"},
+		),
+		apiFactory,
+		selfServiceNotificationEnabled,
+	).(*EventRecorderAdapter)
+	recorder.Recorder = k8srecord.NewFakeRecorder(1000)
+	return recorder
+}
 
 func TestRecordLog(t *testing.T) {
 	prevOutput := log.StandardLogger().Out
@@ -99,6 +158,94 @@ func TestIncCounter(t *testing.T) {
 	m.Write(&buf)
 	assert.Equal(t, float64(3), *buf.Counter.Value)
 	assert.Equal(t, []string{"FooReason", "FooReason", "FooReason"}, rec.Events())
+}
+
+func TestEventRecorderNotificationAPIScope(t *testing.T) {
+	rollout := v1alpha1.Rollout{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "guestbook",
+			Namespace: "team-a",
+		},
+	}
+
+	tests := []struct {
+		name                           string
+		selfServiceNotificationEnabled bool
+		wantGetAPICalls                int
+		wantGetAPIsFromNamespaceCalls  int
+		wantNamespace                  string
+	}{
+		{
+			name:                           "self service disabled uses controller namespace API",
+			selfServiceNotificationEnabled: false,
+			wantGetAPICalls:                1,
+			wantGetAPIsFromNamespaceCalls:  0,
+		},
+		{
+			name:                           "self service enabled uses rollout namespace APIs",
+			selfServiceNotificationEnabled: true,
+			wantGetAPICalls:                0,
+			wantGetAPIsFromNamespaceCalls:  1,
+			wantNamespace:                  "team-a",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockCtrl := gomock.NewController(t)
+			mockAPI := mocks.NewMockAPI(mockCtrl)
+			mockAPI.EXPECT().GetConfig().Return(api.Config{}).AnyTimes()
+			apiFactory := &recordingAPIFactory{api: mockAPI}
+			rec := newTestEventRecorder(apiFactory, tt.selfServiceNotificationEnabled)
+
+			rec.Eventf(&rollout, EventOptions{EventReason: "FooReason"}, "something happened")
+
+			assert.Equal(t, tt.wantGetAPICalls, apiFactory.getAPICalls)
+			assert.Equal(t, tt.wantGetAPIsFromNamespaceCalls, apiFactory.getAPIsFromNamespaceCalls)
+			assert.Equal(t, tt.wantNamespace, apiFactory.namespace)
+		})
+	}
+}
+
+func TestEventRecorderNotificationAPIScopeError(t *testing.T) {
+	expectedErr := errors.New("failed to get notification api")
+
+	tests := []struct {
+		name                           string
+		selfServiceNotificationEnabled bool
+		wantGetAPICalls                int
+		wantGetAPIsFromNamespaceCalls  int
+		wantNamespace                  string
+	}{
+		{
+			name:            "self service disabled returns GetAPI error",
+			wantGetAPICalls: 1,
+		},
+		{
+			name:                           "self service enabled returns namespace API error",
+			selfServiceNotificationEnabled: true,
+			wantGetAPIsFromNamespaceCalls:  1,
+			wantNamespace:                  "team-a",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			apiFactory := &recordingAPIFactory{err: expectedErr}
+			rec := &EventRecorderAdapter{
+				apiFactory:                     apiFactory,
+				selfServiceNotificationEnabled: tt.selfServiceNotificationEnabled,
+			}
+
+			apis, err := rec.getNotificationAPIs("team-a")
+
+			assert.Nil(t, apis)
+			assert.ErrorIs(t, err, expectedErr)
+			assert.Equal(t, tt.wantGetAPICalls, apiFactory.getAPICalls)
+			assert.Equal(t, tt.wantGetAPIsFromNamespaceCalls, apiFactory.getAPIsFromNamespaceCalls)
+			assert.Equal(t, tt.wantNamespace, apiFactory.namespace)
+		})
+	}
 }
 
 func TestSendNotifications(t *testing.T) {
@@ -529,6 +676,10 @@ func TestNewAPIFactorySettings(t *testing.T) {
 	expectedSecrets := map[string][]byte{
 		"notification-secret": []byte("secret-value"),
 	}
+	expectedContext := map[string]string{
+		"argocdUrl":   "https://argocd.example.com",
+		"environment": "development",
+	}
 
 	notificationsSecret := corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
@@ -536,6 +687,15 @@ func TestNewAPIFactorySettings(t *testing.T) {
 			Namespace: "default",
 		},
 		Data: expectedSecrets,
+	}
+	notificationsConfigMap := corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "argo-rollouts-notification-configmap",
+			Namespace: "default",
+		},
+		Data: map[string]string{
+			"context": "argocdUrl: https://argocd.example.com\nenvironment: development",
+		},
 	}
 
 	type expectedFunc func(obj map[string]interface{}, ar any) map[string]interface{}
@@ -561,6 +721,7 @@ func TestNewAPIFactorySettings(t *testing.T) {
 					"analysisRuns": ar,
 					"time":         timeExprs,
 					"secrets":      expectedSecrets,
+					"context":      expectedContext,
 				}
 			},
 		},
@@ -587,6 +748,7 @@ func TestNewAPIFactorySettings(t *testing.T) {
 					"analysisRuns": nil,
 					"time":         timeExprs,
 					"secrets":      expectedSecrets,
+					"context":      expectedContext,
 				}
 			},
 		},
@@ -602,6 +764,7 @@ func TestNewAPIFactorySettings(t *testing.T) {
 					"rollout": obj,
 					"time":    timeExprs,
 					"secrets": expectedSecrets,
+					"context": expectedContext,
 				}
 			},
 		},
@@ -628,6 +791,7 @@ func TestNewAPIFactorySettings(t *testing.T) {
 					"analysisRuns": nil,
 					"time":         timeExprs,
 					"secrets":      expectedSecrets,
+					"context":      expectedContext,
 				}
 			},
 		},
@@ -637,7 +801,7 @@ func TestNewAPIFactorySettings(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 
 			settings := NewAPIFactorySettings(test.arInformer(test.ars))
-			getVars, err := settings.InitGetVars(nil, nil, &notificationsSecret)
+			getVars, err := settings.InitGetVars(nil, &notificationsConfigMap, &notificationsSecret)
 			require.NoError(t, err)
 			if err != nil {
 				t.Errorf("Unexpected error: %v", err)
@@ -655,6 +819,117 @@ func TestNewAPIFactorySettings(t *testing.T) {
 			assert.Equal(t, test.expected(obj, arsObj), vars)
 		})
 	}
+}
+
+func TestGetNotificationContext(t *testing.T) {
+	testcases := []struct {
+		name        string
+		configMap   *corev1.ConfigMap
+		expected    map[string]string
+		expectError bool
+	}{
+		{
+			name:      "nil configMap",
+			configMap: nil,
+			expected:  map[string]string{},
+		},
+		{
+			name:      "nil configMap data",
+			configMap: &corev1.ConfigMap{},
+			expected:  map[string]string{},
+		},
+		{
+			name: "no context key",
+			configMap: &corev1.ConfigMap{
+				Data: map[string]string{"notifiers": "service.slack: |"},
+			},
+			expected: map[string]string{},
+		},
+		{
+			name: "empty context",
+			configMap: &corev1.ConfigMap{
+				Data: map[string]string{"context": ""},
+			},
+			expected: map[string]string{},
+		},
+		{
+			name: "string values",
+			configMap: &corev1.ConfigMap{
+				Data: map[string]string{"context": "argocdUrl: https://argocd.example.com\nenvironment: development"},
+			},
+			expected: map[string]string{
+				"argocdUrl":   "https://argocd.example.com",
+				"environment": "development",
+			},
+		},
+		{
+			name: "non-string scalars are kept as their text",
+			configMap: &corev1.ConfigMap{
+				Data: map[string]string{"context": "port: 8080\nenabled: true\nratio: 0.5"},
+			},
+			expected: map[string]string{
+				"port":    "8080",
+				"enabled": "true",
+				"ratio":   "0.5",
+			},
+		},
+		{
+			name: "integer above 2^53 is exact",
+			configMap: &corev1.ConfigMap{
+				Data: map[string]string{"context": "accountId: 9007199254740993"},
+			},
+			expected: map[string]string{"accountId": "9007199254740993"},
+		},
+		{
+			name: "nested values are rejected",
+			configMap: &corev1.ConfigMap{
+				Data: map[string]string{"context": "labels:\n  team: sre"},
+			},
+			expectError: true,
+		},
+		{
+			name: "malformed yaml",
+			configMap: &corev1.ConfigMap{
+				Data: map[string]string{"context": "argocdUrl: [unclosed"},
+			},
+			expectError: true,
+		},
+	}
+
+	for _, test := range testcases {
+		t.Run(test.name, func(t *testing.T) {
+			context, err := getNotificationContext(test.configMap)
+			if test.expectError {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, test.expected, context)
+		})
+	}
+}
+
+func TestInitGetVarsInvalidNotificationContext(t *testing.T) {
+	notificationsSecret := corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "argo-rollouts-notification-secret",
+			Namespace: "default",
+		},
+	}
+	notificationsConfigMap := corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "argo-rollouts-notification-configmap",
+			Namespace: "default",
+		},
+		Data: map[string]string{
+			"context": "argocdUrl: [unclosed",
+		},
+	}
+
+	settings := NewAPIFactorySettings(nil)
+	getVars, err := settings.InitGetVars(nil, &notificationsConfigMap, &notificationsSecret)
+	require.Error(t, err)
+	assert.Nil(t, getVars)
 }
 
 func TestWorkloadRefObjectMap(t *testing.T) {
