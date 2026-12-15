@@ -32,8 +32,8 @@ importers:
         specifier: ^5.4.2
         version: 5.29.3(moment@2.29.4)(react-dom@17.0.2(react@17.0.2))(react@17.0.2)
       argo-ui:
-        specifier: git+https://github.com/argoproj/argo-ui.git#b179d542ad350b0727ad03c2fe393f5b708f7ea8
-        version: https://codeload.github.com/argoproj/argo-ui/tar.gz/b179d542ad350b0727ad03c2fe393f5b708f7ea8(@types/react@16.9.3)(jquery@4.1.0)(react-dom@17.0.2(react@17.0.2))(react-router-dom@5.2.0(react@17.0.2))(react@17.0.2)(what-input@6.0.2)
+        specifier: git+https://github.com/argoproj/argo-ui.git#5ba1b3343c486ea7ee0feb07fa7cd5f493391af0
+        version: https://codeload.github.com/argoproj/argo-ui/tar.gz/5ba1b3343c486ea7ee0feb07fa7cd5f493391af0(@types/react@16.9.3)(jquery@4.1.0)(react-dom@17.0.2(react@17.0.2))(react-router-dom@5.2.0(react@17.0.2))(react@17.0.2)(what-input@6.0.2)
       classnames:
         specifier: 2.2.6
         version: 2.2.6
@@ -2103,8 +2103,8 @@ packages:
   arg@5.0.2:
     resolution: {integrity: sha512-PYjyFOLKQ9y57JvQ6QLo8dAgNqswh8M1RMJYdQduT6xbWSgK36P/Z/v+p888pM69jMMfS8Xd8F6I1kQ/I9HUGg==}
 
-  argo-ui@https://codeload.github.com/argoproj/argo-ui/tar.gz/b179d542ad350b0727ad03c2fe393f5b708f7ea8:
-    resolution: {gitHosted: true, integrity: sha512-n6LFfFawN7uvw46xoObPRSMhR9K8wNNGRu4l7kwQ1RRjXjCmBlQCcqba4B6jE6j7ExevQ+AYiIDPqm7emPynrQ==, tarball: https://codeload.github.com/argoproj/argo-ui/tar.gz/b179d542ad350b0727ad03c2fe393f5b708f7ea8}
+  argo-ui@https://codeload.github.com/argoproj/argo-ui/tar.gz/5ba1b3343c486ea7ee0feb07fa7cd5f493391af0:
+    resolution: {gitHosted: true, integrity: sha512-H0WaIfYX7xTdspIim6knjOmALMDG7BlThMctTmOmgN69uyCZTPVqIKsaqG9611ZmqQRd8qd8B4KJPILHbJzoQg==, tarball: https://codeload.github.com/argoproj/argo-ui/tar.gz/5ba1b3343c486ea7ee0feb07fa7cd5f493391af0}
     version: 1.0.0
     peerDependencies:
       '@types/react': 16.9.3
@@ -9644,7 +9644,7 @@ snapshots:
 
   arg@5.0.2: {}
 
-  argo-ui@https://codeload.github.com/argoproj/argo-ui/tar.gz/b179d542ad350b0727ad03c2fe393f5b708f7ea8(@types/react@16.9.3)(jquery@4.1.0)(react-dom@17.0.2(react@17.0.2))(react-router-dom@5.2.0(react@17.0.2))(react@17.0.2)(what-input@6.0.2):
+  argo-ui@https://codeload.github.com/argoproj/argo-ui/tar.gz/5ba1b3343c486ea7ee0feb07fa7cd5f493391af0(@types/react@16.9.3)(jquery@4.1.0)(react-dom@17.0.2(react@17.0.2))(react-router-dom@5.2.0(react@17.0.2))(react@17.0.2)(what-input@6.0.2):
     dependencies:
       '@fortawesome/fontawesome-free': 6.7.2
       '@types/react': 16.9.3
