@@ -6151,8 +6151,8 @@ packages:
   sax@1.2.4:
     resolution: {integrity: sha512-NqVDv9TpANUjFm0N8uM5GxL36UgKi9/atZw+x7YFnQ8ckwFGKrl4xX4yWtrey3UJm5nP1kUbnYgLopqWNSRhWw==}
 
-  sax@1.6.2:
-    resolution: {integrity: sha512-LsruXmwJLcJOFrllGfJTKFz77aqsretbvwhNhEW3Pk9t4M5WNiwT8wdxoHBnupsMVIw8LSGd/ZoXsWHo12YTew==}
+  sax@1.7.0:
+    resolution: {integrity: sha512-sq1UrzrIDcC8smnwdVUrcYDLwsP4+WRFa1RicU4/4+qD0k38mU04jRbqGqdIugJNVRR2FPHoxFy4nCD7t3UHvA==}
     engines: {node: '>=11.0.0'}
 
   saxes@5.0.1:
@@ -14647,7 +14647,7 @@ snapshots:
 
   sax@1.2.4: {}
 
-  sax@1.6.2: {}
+  sax@1.7.0: {}
 
   saxes@5.0.1:
     dependencies:
@@ -15099,7 +15099,7 @@ snapshots:
       css-tree: 1.1.3
       csso: 4.2.0
       picocolors: 1.1.1
-      sax: 1.6.2
+      sax: 1.7.0
       stable: 0.1.8
 
   symbol-tree@3.2.4: {}
