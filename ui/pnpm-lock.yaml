@@ -3010,8 +3010,8 @@ packages:
     resolution: {integrity: sha512-rlBi9d8jpv9Sf1klPjNfFAuWDjKLwTIJJ/VxtoTwIR6hnZxcEOQCZg2oIL3MWBYw5GpUDKOEnND7LXTbIpQ03Q==}
     engines: {node: '>=10'}
 
-  downshift@9.7.6:
-    resolution: {integrity: sha512-f1BjummBMNoWlW9yvRX8NrICGKByRsPtp/LuzPS3cHoOGjpSgaBoG4CAzC9tfv5eYBrw6Hc8CAYS70LO8NNb0A==}
+  downshift@9.7.7:
+    resolution: {integrity: sha512-iNaRbHQwOyQ6UKn5OJs8vXCZIfYSkT0OdOxV4VTQyT4rdgUjjxTg2frR2E/LHJKJKrc6GiYA6q5c+wJ9Nwhb9w==}
     peerDependencies:
       react: '>=16.12.0'
 
@@ -9658,7 +9658,7 @@ snapshots:
       '@types/react': 16.9.3
       classnames: 2.2.6
       core-js: 3.52.0
-      downshift: 9.7.6(react@17.0.2)
+      downshift: 9.7.7(react@17.0.2)
       foundation-sites: 6.9.0(jquery@4.1.0)(what-input@6.0.2)
       history: 4.10.1
       minimatch: 9.0.9
@@ -10701,14 +10701,12 @@ snapshots:
 
   dotenv@10.0.0: {}
 
-  downshift@9.7.6(react@17.0.2):
+  downshift@9.7.7(react@17.0.2):
     dependencies:
       '@babel/runtime': 7.29.20
       compute-scroll-into-view: 3.2.2
       prop-types: 15.8.1
       react: 17.0.2
-      react-is: 18.3.1
-      tslib: 2.9.1
 
   dunder-proto@1.0.1:
     dependencies:
